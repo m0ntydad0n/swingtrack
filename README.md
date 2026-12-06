@@ -1,90 +1,143 @@
 # swingtrack
 
-swingtrack will follow the golf club through a swing video, frame by frame: where the clubhead is, where the grip
-and hands are, and which way the shaft points. Every point comes with a state that says how it knows (seen,
-filled in, shaft pointing at the camera, hidden, or not available) and an uncertainty ellipse, so the tools that
-use it can tell a measurement from a guess.
+swingtrack follows the golf club through a down-the-line swing video, frame by frame: where the clubhead is, where
+the grip and hands are, and which way the shaft points. Every point comes with a state that says how it knows (seen,
+filled in, shaft pointing at the camera, hidden behind the body, or no answer) and an uncertainty region, so the tools
+that use it can tell a measurement from a guess.
 
-**This is a skeleton release. The model weights are not published yet**, so `swingtrack track` stops with
-"model not yet released". What is here and works today:
-
-- the output format, `swingtrack/track.v1`, with its JSON schema and a validator;
-- the model plumbing: a manifest of released weights, a one-time download from GitHub Releases checked against a
-  pinned SHA-256, a cache, and a `SWINGTRACK_MODEL` override for your own ONNX file;
-- the ONNX Runtime interface and the heatmap decoding (peak, sub-pixel offset, uncertainty, state), tested with a
-  stand-in model;
-- a hand-reach gate for clubhead candidates;
-- the CLI, a local JSON API, an MCP server, and a guide for AI agents.
-
-When a model is released it will ship with a model card: what it was trained on (by source and licence), what
-footage it was checked on, its limits and its benchmark numbers with the protocol used.
+It runs offline on a CPU: a small ONNX model (downloaded once, checked against a pinned SHA-256) finds clubhead and
+grip candidates in a crop around the hands, generic gates drop candidates a club held in those hands cannot be at, and
+a temporal tracker picks one per frame and fills short gaps. The model card ([docs/MODEL_CARD.md](docs/MODEL_CARD.md))
+says what it was trained on, what footage it was checked on and how well it did.
 
 ## Install
 
-Not on PyPI yet. Install it from GitHub:
+Not on PyPI yet. swingtrack uses [swingevents](https://github.com/m0ntydad0n/swingevents) for the swing positions
+(P1-P10), so install both from GitHub:
 
 ```sh
-pip install "git+https://github.com/m0ntydad0n/swingtrack"
+pip install "git+https://github.com/m0ntydad0n/swingevents" "swingtrack[onnx,pose] @ git+https://github.com/m0ntydad0n/swingtrack"
+swingtrack model download     # once: the clubhead model (~89 MB) and MediaPipe's pose model; the only network use
 swingtrack doctor
 ```
 
-Python 3.10 or newer; it needs only NumPy. The model will need ONNX Runtime (`pip install "swingtrack[onnx]"`),
-not PyTorch.
+Python 3.10 or newer. The extras: `onnx` (ONNX Runtime and OpenCV: running the model on a video) and `pose`
+(MediaPipe: making the pose track yourself). No PyTorch. Without `pose` you can bring your own pose track
+(`--pose`).
+
+## Track a video
+
+```sh
+swingtrack track swing.mp4 --out swing.track.json
+```
+
+That runs MediaPipe Pose on the video, finds the swing and its P1-P10 positions with swingevents' rule detector,
+then tracks the club from 0.6 s before address (P1) to 1.2 s after the finish (P10). Frames outside that window are
+`unavailable` with the reason `outside_window`.
+
+Already have a pose track or the events? Skip those steps:
+
+```sh
+swingtrack pose swing.mp4 --out swing.pose.json                      # the pose track on its own (posetrack.v1)
+swingtrack track swing.mp4 --pose swing.pose.json --out swing.track.json
+swingtrack track swing.mp4 --pose swing.pose.json --events swing.events.json --capture-fps 120 --out swing.track.json
+```
+
+`--pose` takes swingevents' `posetrack.v1` JSON or a swingpositions `.npz` track; `--events` takes a swingevents
+`events.v1` document. Tell it the real capture rate (`--capture-fps 120` for slow motion, 30 for real time) when you
+know it; otherwise swingevents infers it.
 
 ## The track format
 
-One JSON document per video. Each frame has four entries:
+One JSON document per video (schema `swingtrack/track.v1`, [schemas/track.v1.schema.json](schemas/track.v1.schema.json)).
+Each frame has four entries:
 
 ```json
 {"t": 212,
  "clubhead": {"state": "observed", "x": 611.4, "y": 1030.2, "score": 0.93,
-              "uncertainty": {"rx": 6.1, "ry": 3.8, "angle_deg": 12.0}},
- "grip":     {"state": "observed", "x": 560.0, "y": 905.5, "score": 0.88, "uncertainty": {"rx": 4.0, "ry": 3.1, "angle_deg": 0.0}},
- "hands":    {"state": "unavailable", "x": null, "y": null, "score": null, "uncertainty": null},
- "shaft":    {"state": "observed", "angle_deg": -67.6, "length_px": 134.88, "score": 0.88, "uncertainty_deg": null}}
+              "uncertainty": {"rx": 9.6, "ry": 9.6, "angle_deg": 0.0}},
+ "grip":     {"state": "observed", "x": 560.0, "y": 905.5, "score": 0.88, "uncertainty": {"rx": 9.6, "ry": 9.6, "angle_deg": 0.0}},
+ "hands":    {"state": "observed", "x": 552.1, "y": 899.0, "score": 0.97, "uncertainty": null},
+ "shaft":    {"state": "observed", "angle_deg": -67.6, "length_px": 134.88, "score": 0.93, "uncertainty_deg": 4.07}}
 ```
 
 | state | meaning | position |
 |---|---|---|
-| `observed` | seen in this frame | always |
-| `inferred` | filled in from the frames around it | always |
-| `end_on` | the shaft points at the camera, so the head is behind the hands | when it can be inferred |
-| `occluded` | hidden by the body or something else | never |
-| `unavailable` | out of frame, or no answer | never |
+| `observed` | the model saw it in this frame; the only state that is a measurement | always |
+| `inferred` | filled in from the frames around it (or, below 60 fps, a blurred head the model half-sees: reason `blur`) | always |
+| `end_on` | the shaft points at the camera (P2, P6, P8), so the head hides behind the hands | when it can be filled |
+| `occluded` | hidden behind the body | when it can be filled |
+| `unavailable` | no position; `reason` says why: `outside_window`, `gate_rejected`, `capture_policy`, `gap` | never |
 
-Coordinates are pixels in the full frame (x right, y down). The schema is in
-[schemas/track.v1.schema.json](schemas/track.v1.schema.json); `swingtrack validate track.json` checks a file and
-counts the states.
+Coordinates are pixels in the full frame (x right, y down). `uncertainty` is a circle: a fixed small radius for
+observed points, a radius that grows with the gap for filled ones. The document also lists each tracked swing
+(`swings`: frame range, the P1-P10 frames used, the torso length in pixels, the gate summary) and the model's name,
+version and SHA-256. `swingtrack validate swing.track.json` checks a file and counts the states.
+
+Use `observed` points for measurements and draw everything else as a region. Below 60 fps the clubhead from P5 to
+P9 is never reported (`capture_policy`): the downswing is only a few frames long there and the head moves about two
+torso lengths per frame.
+
+## How well it works
+
+Measured on held-out frames from one golfer's down-the-line swings, judged blind by an AI agent (not an independent
+human rater). Full protocol and tables in the [model card](docs/MODEL_CARD.md).
+
+| what | frames | correct dots | wrong or off the golfer | precision |
+|---|---|---|---|---|
+| range frames, weights trained without these swings | 93 | 72 (77%) | 2 | 97% |
+| synthetic 30 fps frames, same weights | 42 | 22 (52%) | 0 | 100% |
+| indoor simulator swings (49), released weights | 833 | 450 | 11 | 98% |
+| outdoor range swings (9), released weights | 153 | 76 | 1 | 99% |
+
+Coverage is the share of sampled frames with a correct dot; frames where the head is hidden or not placed count
+against it. Most frames without a dot are in the downswing and through impact.
+
+Verified footage: outdoor driving range and indoor golf simulator, filmed down the line with a phone. Not verified:
+golf courses, other golfers, face-on video, left-handed golfers. Known weak spots: indoors the dot can land on the
+ball at impact; through P7-P9 most frames have no dot; at P2, P6 and P8 the shaft points at the camera.
 
 ## Command line
 
 | command | what it does |
 |---|---|
-| `swingtrack track VIDEO --out track.json [--model M.onnx] [--json]` | track the club (exits 4: model not yet released) |
-| `swingtrack model [info\|path\|download] [--name N] [--force] [--json]` | model status, cache path, one-time download |
-| `swingtrack validate TRACK.json [--json]` | check a track.v1 document |
+| `swingtrack track VIDEO --out T.json [--pose P] [--events E] [--capture-fps N] [--model M.onnx] [--json]` | track the club |
+| `swingtrack pose VIDEO --out P.json [--json]` | the pose track alone (needs `swingtrack[pose]`) |
+| `swingtrack model [info\|path\|download] [--name N] [--force] [--skip-pose] [--json]` | model status, cache path, one-time download |
+| `swingtrack validate T.json [--json]` | check a track.v1 document |
 | `swingtrack schema [NAME]` | the bundled JSON schemas |
-| `swingtrack doctor [--json]` | is this machine ready (the model check warns until a release) |
+| `swingtrack doctor [--json]` | is this machine ready to track (no network) |
 | `swingtrack serve [--port 8767]` | local JSON API on 127.0.0.1 |
 | `swingtrack mcp` | MCP server on stdio |
 | `swingtrack guide` | the guide for AI agents |
 
-Exit codes: 0 ok, 1 unexpected error, 2 bad input, 4 setup not ready (including "model not yet released"),
-5 download failed.
+Exit codes: 0 ok, 1 unexpected error, 2 bad input, 4 setup not ready (model not downloaded, missing extra),
+5 download failed. `swingtrack model download` is the only command that uses the network; set `SWINGTRACK_MODEL`
+(or `SWINGTRACK_POSE_MODEL`) to use your own copy of a model file, `SWINGTRACK_CACHE` to move the cache.
+
+## Use it with your AI agent
+
+Point the agent at [docs/agent-guide.md](docs/agent-guide.md) (also printed by `swingtrack guide`). A prompt that
+works:
+
+> Install swingtrack (README), run `swingtrack doctor --json`, then track my swing video with `swingtrack track`.
+> Tell me what share of frames have an observed clubhead and where the gaps are, and only use observed points for
+> anything you measure.
 
 ## Python
 
 ```python
 import swingtrack
 
-swingtrack.model_status()  # {'released': False, 'message': 'model not yet released; ...', ...}
-doc = swingtrack.new_track({"name": "x.mp4", "stored_fps": 30.0, "frames": 120, "width": 1080, "height": 1920})
+doc = swingtrack.track_video("swing.mp4", pose="swing.pose.json")
+head = [(f["t"], f["clubhead"]["x"], f["clubhead"]["y"]) for f in doc["frames"] if f["clubhead"]["state"] == "observed"]
 ```
 
-The model contract (input crop, heatmap outputs, how they become track.v1 frames) is in
-[docs/model-contract.md](docs/model-contract.md).
+The pieces are importable on their own: `swingtrack.ClubModel` (the ONNX model and its decoding),
+`swingtrack.gate` (the gates), `swingtrack.track_candidates` (gates + tracker + states from your own candidates).
+The model contract is in [docs/model-contract.md](docs/model-contract.md).
 
 ## Licence
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Released weights will carry their own licence and model
-card.
+Code: Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Model weights: Apache-2.0; they were trained in part on
+four CC BY 4.0 datasets from Roboflow Universe, credited in [NOTICE](NOTICE) and the model card.
