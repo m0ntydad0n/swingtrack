@@ -1,0 +1,67 @@
+name: release
+
+# Publish to PyPI when a version tag is pushed (v0.1.0, ...). Tags containing "-rc" are skipped. Builds the sdist
+# and wheel, runs twine check and the tests against the built wheel, then publishes with PyPI trusted publishing:
+# no API token is stored in GitHub; the "pypi" environment and the trusted publisher must be set up first
+# (docs/RELEASING.md).
+#
+# No clubhead weights are released yet; when they are, they go up as a GitHub release asset pinned in
+# src/swingtrack/data/models.json (like swingevents' model-v* releases), never in the wheel.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ !contains(github.ref_name, '-rc') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tag must match the package version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          init="$(python -c 'import re; print(re.search(r"__version__ = \"([^\"]+)\"", open("src/swingtrack/__init__.py").read()).group(1))')"
+          echo "tag=$tag pyproject=$version __init__=$init"
+          test "$tag" = "$version" && test "$tag" = "$init"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+      - name: twine check
+        run: python -m twine check --strict dist/*
+      - name: No weights or media in the artifacts
+        run: |
+          ! (unzip -l dist/*.whl; tar tzf dist/*.tar.gz) | grep -i -E '\.(onnx|pt|npz|mp4|mov|jpg|png)$'
+      - name: Test the built wheel
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install "$(ls dist/*.whl)[test]"
+          /tmp/venv/bin/python -m pytest -q tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/swingtrack/
+    permissions:
+      id-token: write  # PyPI trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
