@@ -21,10 +21,10 @@ footage it was checked on, its limits and its benchmark numbers with the protoco
 
 ## Install
 
-Not on PyPI yet. From a clone:
+Not on PyPI yet. Install it from GitHub:
 
 ```sh
-pip install ./swingtrack
+pip install "git+https://github.com/m0ntydad0n/swingtrack"
 swingtrack doctor
 ```
 
