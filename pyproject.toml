@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "swingtrack"
-version = "0.0.1"
-description = "Per-frame golf clubhead, grip, hands and shaft tracking with states and uncertainty (skeleton: no model released yet)."
+version = "0.1.0"
+description = "Per-frame golf clubhead, grip, hands and shaft tracking for down-the-line swing video, with a state and an uncertainty for every point."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -13,7 +13,7 @@ requires-python = ">=3.10"
 authors = [{ name = "John Montgomery", email = "19865096+m0ntydad0n@users.noreply.github.com" }]
 keywords = ["golf", "swing", "clubhead", "tracking", "onnx", "mcp", "ai-agents"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
@@ -25,7 +25,11 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Image Recognition",
 ]
-dependencies = ["numpy>=1.23"]
+dependencies = [
+    "numpy>=1.23",
+    # P1-P10 for the gates and the solver (its rule detector); not on PyPI yet: see [tool.uv.sources] and README
+    "swingevents>=0.1,<0.2",
+]
 
 [project.urls]
 Homepage = "https://github.com/m0ntydad0n/swingtrack"
@@ -34,14 +38,21 @@ Issues = "https://github.com/m0ntydad0n/swingtrack/issues"
 Changelog = "https://github.com/m0ntydad0n/swingtrack/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-# runs the clubhead model once one is released
-onnx = ["onnxruntime>=1.17"]
+# run the clubhead model on a video (weights: `swingtrack model download`). MediaPipe pulls in
+# opencv-contrib-python, so the same OpenCV build is used here: one cv2 with or without the pose extra.
+onnx = ["onnxruntime>=1.17", "opencv-contrib-python>=4.8"]
+# make the pose track yourself (`swingtrack pose`, or `swingtrack track VIDEO` without --pose)
+pose = ["mediapipe>=0.10.14", "opencv-contrib-python>=4.8"]
 validate = ["jsonschema>=4.18"]
 test = ["pytest>=7", "jsonschema>=4.18"]
 dev = ["pytest>=7", "jsonschema>=4.18", "ruff>=0.5", "build>=1"]
 
 [project.scripts]
 swingtrack = "swingtrack.cli:main"
+
+[tool.uv.sources]
+# until swingevents is on PyPI, uv installs it from GitHub (pip: install swingevents from GitHub first, see README)
+swingevents = { git = "https://github.com/m0ntydad0n/swingevents", branch = "main" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/swingtrack"]

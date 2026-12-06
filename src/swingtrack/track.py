@@ -1,14 +1,15 @@
 """The track document (schema swingtrack/track.v1): per-frame clubhead, grip, hands and shaft with a state each.
 
 States:
-    observed     seen in this frame
-    inferred     filled in from neighbouring frames, no direct evidence in this one
-    end_on       the shaft points at the camera, so the clubhead sits behind the hands (position when inferable)
-    occluded     hidden by the body or something else
-    unavailable  out of frame, or the model has no answer
+    observed     seen in this frame (the only state that is a measurement)
+    inferred     filled in from neighbouring frames (or, below 60 fps, a blurred head: reason 'blur')
+    end_on       the shaft points at the camera (P2 / P6 / P8); the filled position when there is one
+    occluded     hidden by the body; the filled position when there is one
+    unavailable  no position: outside the tracked swing, rejected by the gates, too long a gap, or the capture-rate
+                 policy (the optional `reason` says which)
 
-observed and inferred points always have x, y; occluded and unavailable never do; end_on may. Uncertainty is a
-1-sigma ellipse in pixels ({rx, ry, angle_deg}) or null.
+observed and inferred points always have x, y; unavailable never does; end_on and occluded may. Uncertainty is a
+region in pixels ({rx, ry, angle_deg}; swingtrack writes circles) or null.
 """
 
 from __future__ import annotations

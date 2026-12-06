@@ -44,27 +44,36 @@ def classify(exc) -> SwingTrackError:
     import json
     import urllib.error
 
-    from .models import MODEL_ENV, ModelNotReleased
+    from .models import MODEL_ENV, ModelNotAvailable, ModelNotReleased
+    from .pose import POSE_ENV
 
     if isinstance(exc, SwingTrackError):
         return exc
     msg = str(exc) or exc.__class__.__name__
     if isinstance(exc, ModelNotReleased):
         return SwingTrackError(msg, code=SETUP, kind="model_not_released",
-                               hint="No clubhead weights are published yet; watch the project's releases.")  # fmt: skip
+                               hint="This model has no published weights; check the project's releases.")  # fmt: skip
+    if isinstance(exc, ModelNotAvailable) or "pose model not found" in msg:
+        return SwingTrackError(
+            msg,
+            code=SETUP,
+            kind="model_not_available",
+            hint="Run `swingtrack model download` once (the only command that uses the network).",
+        )
     if isinstance(exc, ImportError) and "swingtrack[" in msg:
         extra = msg.split("swingtrack[", 1)[1].split("]", 1)[0]
         return SwingTrackError(msg, code=SETUP, kind="missing_extra", hint=f'pip install "swingtrack[{extra}]"')
-    if isinstance(exc, NotImplementedError):
-        return SwingTrackError(msg, code=SETUP, kind="not_implemented",
-                               hint="This skeleton release has the track format and model plumbing only.")  # fmt: skip
+    if isinstance(exc, ModuleNotFoundError) and "swingevents" in msg:
+        return SwingTrackError(msg, code=SETUP, kind="missing_dependency",
+                               hint="Install swingevents (see the README), or pass --events.")  # fmt: skip
     if isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError)):
         return SwingTrackError(msg, code=NETWORK, kind="network", hint="Check the connection and retry.")
     if isinstance(exc, json.JSONDecodeError):
         return SwingTrackError(msg, code=USAGE, kind="invalid_json", hint="The file is not valid JSON.")
     if isinstance(exc, FileNotFoundError):
-        if MODEL_ENV in msg or "model not found" in msg:
-            return SwingTrackError(msg, code=SETUP, kind="model_missing", hint=f"Fix or unset {MODEL_ENV}.")
+        if MODEL_ENV in msg or POSE_ENV in msg:
+            env = POSE_ENV if POSE_ENV in msg else MODEL_ENV
+            return SwingTrackError(msg, code=SETUP, kind="model_missing", hint=f"Fix or unset {env}.")
         return SwingTrackError(msg, code=ERROR, kind="file_not_found", hint="Check the path.")
     if isinstance(exc, OSError) and "checksum mismatch" in msg:
         return SwingTrackError(msg, code=NETWORK, kind="checksum", hint="Retry: `swingtrack model download --force`.")

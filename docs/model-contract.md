@@ -1,44 +1,57 @@
 # Model contract
 
-What a released swingtrack model looks like, so training code, export and inference agree. The bundled manifest
-(`swingtrack/data/models.json`, schema `swingtrack/manifest.v1`) describes each model; today it holds one
-placeholder entry with `released: false`.
+What the released clubhead model looks like, so training code, export and inference agree. The bundled manifest
+(`swingtrack/data/models.json`, schema `swingtrack/manifest.v1`) pins each model file's URL, size and SHA-256 next to
+this contract; the ONNX file carries no metadata of its own, so swingtrack looks the contract up by the file's hash
+(`swingtrack.models.contract_for`).
 
 ## Files and release
 
-- Format: ONNX, run with ONNX Runtime on the CPU by default (CoreML / CUDA providers optional). No PyTorch at run
-  time.
-- Where: a GitHub Release asset of this repository. The manifest entry gets `url`, `sha256` (of the file),
-  `size_bytes`, `license`, `model_card` and `released: true` in the same release that publishes the file.
-- Download: once, by `swingtrack model download` or on first use, into the cache (`SWINGTRACK_CACHE`, else
-  `~/.cache/swingtrack`), written to a temporary file and moved into place only when the SHA-256 matches. A cached
-  file is re-hashed before use. `SWINGTRACK_MODEL=/path/model.onnx` uses a file as-is.
-- Model card (docs/ in the release): training data by source with licence and attribution (CC BY sources also in
-  NOTICE), intended use, footage verified and not verified, limits (down the line, right-handed), and benchmark
-  numbers with their protocol. Weights trained on non-commercial data ship separately, if at all.
+- Format: ONNX (opset 17), run with ONNX Runtime on the CPU. No PyTorch at run time.
+- Where: a GitHub Release asset of this repository (tag `model-vX.Y.Z`). `swingtrack model download` fetches it once
+  into the cache (`SWINGTRACK_CACHE`, else `~/.cache/swingtrack`) through a temporary file that is moved into place
+  only when the size and SHA-256 match; a cached file is re-hashed before use. `SWINGTRACK_MODEL=/path/model.onnx`
+  uses a file as-is. Tracking never downloads anything.
+- Model card: [MODEL_CARD.md](MODEL_CARD.md).
 
-## Input and output
+## Input: `rgbm-crop.v1`
 
-From the manifest entry `clubhead-dtl` (placeholder values, fixed at release):
+`crop`: float32 `[N, 5, 512, 512]`, values 0..255.
 
-- Input: float32 `[1, 3, 384, 384]`, RGB, values 0..1, a square crop around the golfer (from the pose box,
-  generous above the head). The crop box is recorded per frame as `(x0, y0, scale)` so outputs map back to the
-  full frame: `frame_px = (x0, y0) + crop_px / scale`.
-- Output: float32 `[1, K, 96, 96]` heatmaps (stride 4), one per name in `outputs.heatmaps` (`clubhead`, `grip`),
-  sigmoid scores.
+- Channels 0-2: R, G, B of the frame, warped (OpenCV `warpAffine`, `INTER_AREA`, zero border) into a square of side
+  2 x 3.4 torso lengths centred on the hands.
+- Channels 3-4: `|grey(t) - grey(t-1)|` and `|grey(t+1) - grey(t)|` warped the same way (zero when there is no
+  neighbouring frame in the tracked window).
+- Hands = the mean of the pose wrists and index fingers (MediaPipe landmarks 15, 16, 19, 20), gaps interpolated, then
+  a width-5 median filter per axis. Torso length = the median shoulder-centre to hip-centre distance over the first 20
+  frames of the window that have a pose.
+- `(x0, y0, scale)` maps crop pixels back to the frame: `frame_px = crop_px / scale + (x0, y0)`.
 
-## Decoding (swingtrack.inference)
+The graph normalises the channels itself (RGB / 255 with the ImageNet mean and standard deviation; motion
+`clamp(m / 40, 0, 3) - 0.5`) and resizes 512 -> 448 with fixed antialiased-bilinear weights.
 
-- Peak: the arg-max of each heatmap with a parabolic sub-pixel offset on each axis (`heatmap_peak`).
-- State: score >= 0.5 observed, >= 0.2 inferred, below that unavailable (`state_for`). A tracker that bridges
-  frames over time, detects end-on shafts or occlusion sets those states itself.
-- Uncertainty: a 1-sigma ellipse in frame pixels from the heatmap mass above half the peak (`spread_px`).
-- Shaft: from grip to clubhead when both have a position; its state is the weaker of the two.
-- Hands: from the pose model (wrist midpoint), not the club model.
+## Outputs
 
-## Hand-reach gate (swingtrack.gate)
+- `heatmap`: float32 `[N, 2, 112, 112]` logits for `clubhead` and `grip` (stride 4 at 448).
+- `offset`: float32 `[N, 4, 112, 112]` sub-cell offsets (x, y per keypoint).
+- `visibility`: float32 `[N, 2]` logits.
 
-Before temporal tracking, candidates a club held in these hands cannot reach are dropped: a candidate at distance
-d from the wrist midpoint passes when `lo x L <= d <= hi x L`, with L the swing's projected hands-to-clubhead
-length. The bounds are arguments with no defaults: choose them on judged frames from the footage the model is
-meant for and record that in the model card.
+## Decoding (`swingtrack.inference.decode`)
+
+Sigmoid; keep cells equal to the maximum of their 5 x 5 neighbourhood; the 3 highest per keypoint; position
+`((col + 0.5 + dx) x 4, (row + 0.5 + dy) x 4) x 512 / 448` crop pixels; score = the sigmoid peak; visibility =
+sigmoid of the visibility logit.
+
+## From candidates to a track (`swingtrack.tracker`)
+
+1. Gates (`swingtrack.gate`): reach from the wrists in units of the swing's own measured club length, frame edge,
+   lead-forearm angle (P1-P7), direction (P3-P6: the head is above the hands, only when the pose agrees with the
+   events), the address spot (P2-P6), static scene sites, and the body (P2-P9). Every threshold is a documented
+   constant in the module.
+2. Viterbi over the surviving peaks with score >= 0.4 (and visibility >= 0.5 for a dot), separately for clubhead and
+   grip.
+3. Solver (`swingtrack.solver`): states, gap fills by linear angle interpolation between observations (no swing
+   template), fill limits (400 ms at >= 60 fps, 70 ms below), end-on windows of +-25 ms at P2/P6/P8, the body test,
+   and the capture policy (below 60 fps: clubhead P5-P9 unavailable). Dots come from the Viterbi; states and regions
+   from the solver.
+4. `swingtrack.pipeline` maps the states onto track.v1 (see the README).

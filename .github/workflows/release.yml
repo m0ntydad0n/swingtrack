@@ -1,23 +1,29 @@
 name: release
 
-# Publish to PyPI when a version tag is pushed (v0.1.0, ...). Tags containing "-rc" are skipped. Builds the sdist
-# and wheel, runs twine check and the tests against the built wheel, then publishes with PyPI trusted publishing:
-# no API token is stored in GitHub; the "pypi" environment and the trusted publisher must be set up first
-# (docs/RELEASING.md).
+# Two kinds of release (docs/RELEASING.md):
 #
-# No clubhead weights are released yet; when they are, they go up as a GitHub release asset pinned in
-# src/swingtrack/data/models.json (like swingevents' model-v* releases), never in the wheel.
+# 1. Package: push a version tag (v0.1.0, ...). Builds the sdist and wheel, runs twine check and the tests against
+#    the built wheel, then publishes to PyPI with trusted publishing (no API token is stored in GitHub; the "pypi"
+#    environment and the PyPI trusted publisher must exist first). Tags containing "-rc" are skipped.
+#
+# 2. Model weights: publish a GitHub release whose tag starts with "model-v" (model-v0.1.0, ...) with the .onnx file
+#    attached (`gh release create model-v0.1.0 swingtrack-clubhead-dtl-v0.1.0.onnx ...`). The weights are never in
+#    git, so the asset comes from the release itself. This workflow checks the attached file against the bundled
+#    manifest at that tag (URL, size, SHA-256), runs the real-model tests with it (a skip fails the job), then
+#    attaches a .sha256 file and the model card. Nothing is published to PyPI for a model release.
 
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: ${{ !contains(github.ref_name, '-rc') }}
+    if: ${{ github.event_name == 'push' && !contains(github.ref_name, '-rc') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,11 +45,12 @@ jobs:
         run: python -m twine check --strict dist/*
       - name: No weights or media in the artifacts
         run: |
-          ! (unzip -l dist/*.whl; tar tzf dist/*.tar.gz) | grep -i -E '\.(onnx|pt|npz|mp4|mov|jpg|png)$'
+          ! (unzip -l dist/*.whl; tar tzf dist/*.tar.gz) | grep -i -E '\.(onnx|pt|npz|task|mp4|mov|avi|jpg|png)$'
       - name: Test the built wheel
         run: |
           python -m venv /tmp/venv
-          /tmp/venv/bin/pip install "$(ls dist/*.whl)[test]"
+          /tmp/venv/bin/pip install "git+https://github.com/m0ntydad0n/swingevents"
+          /tmp/venv/bin/pip install "$(ls dist/*.whl)[test,onnx]"
           /tmp/venv/bin/python -m pytest -q tests
       - uses: actions/upload-artifact@v4
         with:
@@ -65,3 +72,61 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  model-asset:
+    if: ${{ github.event_name == 'release' && startsWith(github.event.release.tag_name, 'model-v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # to attach the checksum file and the model card to the release
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Find the manifest entry for this release
+        run: |
+          python - <<'EOF'
+          import json, os
+          tag = os.environ["TAG"]
+          m = json.load(open("src/swingtrack/data/models.json"))
+          hits = [e for e in m["models"] if e.get("url") and f"/releases/download/{tag}/" in e["url"]]
+          assert len(hits) == 1, f"no single manifest entry downloads from release {tag}: {[e.get('url') for e in m['models']]}"
+          e = hits[0]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          assert e["url"] == f"https://github.com/{repo}/releases/download/{tag}/{e['file']}", e["url"]
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"MODEL_FILE={e['file']}\nMODEL_SHA256={e['sha256']}\nMODEL_SIZE={e['size_bytes']}\n")
+          print(e["name"], e["version"], e["file"])
+          EOF
+      - name: Download the attached model file
+        run: |
+          mkdir -p model
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$MODEL_FILE" --dir model || {
+            echo "::error::release $TAG has no asset $MODEL_FILE; attach it: gh release upload $TAG $MODEL_FILE"; exit 1; }
+      - name: Size and SHA-256 must match the manifest
+        run: |
+          size="$(stat -c %s "model/$MODEL_FILE")"
+          sum="$(sha256sum "model/$MODEL_FILE" | cut -d' ' -f1)"
+          echo "size=$size sha256=$sum"
+          test "$size" = "$MODEL_SIZE" && test "$sum" = "$MODEL_SHA256"
+      - name: The released file reproduces the reference outputs
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install "git+https://github.com/m0ntydad0n/swingevents"
+          /tmp/venv/bin/pip install ".[test,onnx]"
+          export SWINGTRACK_MODEL="$PWD/model/$MODEL_FILE"
+          /tmp/venv/bin/python -m pytest -q -rs tests/test_model.py tests/test_fixture.py | tee /tmp/model-tests.txt
+          if grep -q skipped /tmp/model-tests.txt; then echo "::error::real-model tests were skipped"; exit 1; fi
+      - name: Attach the checksum and the model card
+        run: |
+          (cd model && sha256sum "$MODEL_FILE" > "$MODEL_FILE.sha256")
+          cp docs/MODEL_CARD.md model/MODEL_CARD.md
+          gh release upload "$TAG" "model/$MODEL_FILE.sha256" model/MODEL_CARD.md --repo "$GITHUB_REPOSITORY" --clobber

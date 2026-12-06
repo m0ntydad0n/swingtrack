@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/m0ntydad0n/swingtrack/blob/main/schemas/track.v1.schema.json",
   "title": "swingtrack/track.v1",
-  "description": "Per-frame clubhead, grip, hands and shaft for one video, each with a state and an uncertainty. Coordinates are pixels in the full source frame (x right, y down).",
+  "description": "Per-frame clubhead, grip, hands and shaft for one video, each with a state and an uncertainty region. Coordinates are pixels in the full source frame (x right, y down).",
   "type": "object",
   "required": [
     "schema",
@@ -182,7 +182,7 @@
                   "object",
                   "null"
                 ],
-                "description": "where the point could be: an ellipse in pixels (1-sigma), null when no position is given",
+                "description": "where the point could be: an ellipse in pixels (rx, ry, angle); swingtrack writes a circle whose radius is R_OBS torso lengths for observed points and a calibrated, gap-dependent radius for filled ones; null when no position is given",
                 "required": [
                   "rx",
                   "ry",
@@ -202,6 +202,16 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "reason": {
+                "enum": [
+                  "outside_window",
+                  "gate_rejected",
+                  "capture_policy",
+                  "gap",
+                  "blur"
+                ],
+                "description": "why: outside_window = not in a tracked swing window; gate_rejected = every model peak failed the gates; capture_policy = below 60 fps the clubhead from P5 to P9 is not reported; gap = too long to fill; blur = below 60 fps, a blurred head the model half-sees (inferred, never a measurement)"
               }
             },
             "additionalProperties": false,
@@ -233,7 +243,6 @@
                   "properties": {
                     "state": {
                       "enum": [
-                        "occluded",
                         "unavailable"
                       ]
                     }
@@ -294,7 +303,7 @@
                   "object",
                   "null"
                 ],
-                "description": "where the point could be: an ellipse in pixels (1-sigma), null when no position is given",
+                "description": "where the point could be: an ellipse in pixels (rx, ry, angle); swingtrack writes a circle whose radius is R_OBS torso lengths for observed points and a calibrated, gap-dependent radius for filled ones; null when no position is given",
                 "required": [
                   "rx",
                   "ry",
@@ -314,6 +323,16 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "reason": {
+                "enum": [
+                  "outside_window",
+                  "gate_rejected",
+                  "capture_policy",
+                  "gap",
+                  "blur"
+                ],
+                "description": "why: outside_window = not in a tracked swing window; gate_rejected = every model peak failed the gates; capture_policy = below 60 fps the clubhead from P5 to P9 is not reported; gap = too long to fill; blur = below 60 fps, a blurred head the model half-sees (inferred, never a measurement)"
               }
             },
             "additionalProperties": false,
@@ -345,7 +364,6 @@
                   "properties": {
                     "state": {
                       "enum": [
-                        "occluded",
                         "unavailable"
                       ]
                     }
@@ -406,7 +424,7 @@
                   "object",
                   "null"
                 ],
-                "description": "where the point could be: an ellipse in pixels (1-sigma), null when no position is given",
+                "description": "where the point could be: an ellipse in pixels (rx, ry, angle); swingtrack writes a circle whose radius is R_OBS torso lengths for observed points and a calibrated, gap-dependent radius for filled ones; null when no position is given",
                 "required": [
                   "rx",
                   "ry",
@@ -426,6 +444,16 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "reason": {
+                "enum": [
+                  "outside_window",
+                  "gate_rejected",
+                  "capture_policy",
+                  "gap",
+                  "blur"
+                ],
+                "description": "why: outside_window = not in a tracked swing window; gate_rejected = every model peak failed the gates; capture_policy = below 60 fps the clubhead from P5 to P9 is not reported; gap = too long to fill; blur = below 60 fps, a blurred head the model half-sees (inferred, never a measurement)"
               }
             },
             "additionalProperties": false,
@@ -457,7 +485,6 @@
                   "properties": {
                     "state": {
                       "enum": [
-                        "occluded",
                         "unavailable"
                       ]
                     }
@@ -526,8 +553,53 @@
         },
         "additionalProperties": false
       }
+    },
+    "events_source": {
+      "type": "string",
+      "description": "where P1-P10 came from: 'swingevents rules' or 'given'"
+    },
+    "swings": {
+      "type": "array",
+      "description": "one entry per tracked swing: the tracked frame range, the P1-P10 frames used, the torso length and the gate summary",
+      "items": {
+        "type": "object",
+        "required": [
+          "index",
+          "frame_range",
+          "events"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "frame_range": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "events": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "torso_px": {
+            "type": "number"
+          },
+          "gate": {
+            "type": "object"
+          },
+          "policy": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "additionalProperties": false,
-  "$comment": "States: observed = seen in this frame; inferred = filled in from neighbouring frames (no direct evidence); end_on = the shaft points at the camera so the clubhead is behind the hands (position given when it can be inferred); occluded = hidden by the body or something else; unavailable = not in frame, or the model has no answer."
+  "$comment": "States: observed = seen in this frame (the only state that is a measurement); inferred = filled in from neighbouring frames, or a blurred head below 60 fps (reason blur); end_on = the shaft points at the camera (P2/P6/P8), position given when it can be filled; occluded = hidden by the body, position given when it can be filled; unavailable = no position (see reason)."
 }

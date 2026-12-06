@@ -68,6 +68,14 @@
         },
         "additionalProperties": false
       }
+    },
+    "can_track": {
+      "type": "boolean",
+      "description": "the model is downloaded and ONNX Runtime + OpenCV import: `swingtrack track VIDEO --pose POSE.json` can run"
+    },
+    "can_track_video": {
+      "type": "boolean",
+      "description": "can_track plus swingevents, MediaPipe and the pose model: `swingtrack track VIDEO` can run with nothing else"
     }
   },
   "additionalProperties": false

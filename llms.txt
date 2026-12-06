@@ -1,13 +1,14 @@
 # swingtrack
 
 > Per-frame golf clubhead, grip, hands and shaft tracking for down-the-line swing video, with a state (observed /
-> inferred / end_on / occluded / unavailable) and an uncertainty per point (schema swingtrack/track.v1). Skeleton
-> release: no model weights are published yet, so tracking a video answers "model not yet released"; the format,
-> schemas, model download/caching machinery, CLI, local HTTP API and MCP server work.
+> inferred / end_on / occluded / unavailable) and an uncertainty region per point (schema swingtrack/track.v1). Runs
+> offline on a CPU with an ONNX model downloaded once (`swingtrack model download`); only observed points are
+> measurements.
 
 ## Docs
 
 - [Guide for AI agents](https://github.com/m0ntydad0n/swingtrack/blob/main/docs/agent-guide.md) (also `swingtrack guide`)
 - [README](https://github.com/m0ntydad0n/swingtrack/blob/main/README.md)
+- [Model card](https://github.com/m0ntydad0n/swingtrack/blob/main/docs/MODEL_CARD.md)
 - [Model contract](https://github.com/m0ntydad0n/swingtrack/blob/main/docs/model-contract.md)
 - [JSON schemas](https://github.com/m0ntydad0n/swingtrack/tree/main/schemas)

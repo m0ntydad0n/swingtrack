@@ -3,11 +3,29 @@ Copyright 2026 John Montgomery
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-No model weights, videos, images or pose data are included. The bundled manifest (swingtrack/data/models.json)
-lists no released model yet. Released weights will be published separately as GitHub Release assets with their
-own licence, model card and attribution for every training source.
+No model weights, videos, images or pose data are included in the package or the repository. The clubhead model
+(swingtrack-clubhead-dtl, released as a GitHub Release asset and pinned by SHA-256 in swingtrack/data/models.json) is
+licensed under the Apache License, Version 2.0. It was trained on one consenting golfer's own footage and on the
+following datasets, all licensed under the Creative Commons Attribution 4.0 International licence (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/):
 
-Third-party software used at run time (installed as dependencies, not bundled):
-- NumPy, BSD license.
+- "golf-club-tracking" dataset by Roboflow Universe workspace "club-head-tracking",
+  https://universe.roboflow.com/club-head-tracking/golf-club-tracking (version 2), licensed CC BY 4.0
+- "Golf Club Keypoints" dataset by Roboflow Universe workspace "annotateathon",
+  https://universe.roboflow.com/annotateathon/golf-club-keypoints (version 8), licensed CC BY 4.0
+- "golf_club_pose" dataset by Roboflow Universe workspace "golfswing-e1qwd",
+  https://universe.roboflow.com/golfswing-e1qwd/golf_club_pose (version 4), licensed CC BY 4.0
+- "golf-club-tracker" dataset by Roboflow Universe workspace "college-5sw1n",
+  https://universe.roboflow.com/college-5sw1n/golf-club-tracker-o5wny (version 2), licensed CC BY 4.0
+
+The images were cropped and resized for training; no image from these datasets is distributed. The network's
+backbone is torchvision's ResNet-34 architecture (BSD-3-Clause), initialised from torchvision's ImageNet-1k weights
+before training.
+
+Third-party software and models used at run time (installed or downloaded separately, not bundled):
+- NumPy, BSD license. OpenCV (optional extras `onnx`, `pose`), Apache License 2.0.
 - ONNX Runtime (optional extra `onnx`), MIT License.
-- jsonschema (optional extra `validate`), MIT License.
+- MediaPipe (optional extra `pose`), Apache License 2.0. Its Pose Landmarker model is downloaded from Google by
+  `swingtrack model download` under Google's model terms:
+  https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
+- swingevents, Apache License 2.0. jsonschema (optional extra `validate`), MIT License.

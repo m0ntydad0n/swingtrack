@@ -36,16 +36,17 @@ jobs:
         run: |
           pip install build
           python -m build
-      - name: Install the wheel and test it (no network needed by the tests)
+      - name: Install the wheel and test it (no network needed by the tests; the model tests skip without the model)
         run: |
           python -m venv /tmp/venv
-          /tmp/venv/bin/pip install "$(ls dist/*.whl)[test]"
+          /tmp/venv/bin/pip install "git+https://github.com/m0ntydad0n/swingevents"
+          /tmp/venv/bin/pip install "$(ls dist/*.whl)[test,onnx]"
           /tmp/venv/bin/python -m pytest -q tests
       - name: Smoke test from the installed wheel
         run: |
           /tmp/venv/bin/swingtrack doctor --json
           /tmp/venv/bin/swingtrack model --json
-          # until weights are released, tracking must fail with exit 4 and say so
+          # without the downloaded model, tracking stops with exit 4 and says how to get it
           set +e; /tmp/venv/bin/swingtrack track x.mp4 --out t.json --json > /tmp/err.json; code=$?; set -e
           test "$code" = 4
-          grep -q model_not_released /tmp/err.json
+          grep -q model_not_available /tmp/err.json

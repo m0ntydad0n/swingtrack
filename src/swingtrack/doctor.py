@@ -1,7 +1,9 @@
 """`swingtrack doctor`: is this machine ready? ok / warn / fail per check, each with a one-line fix. No network.
 
-While no model is released the model check is a warning, not a failure: the package installs and its format,
-schemas and plumbing work; only tracking waits for weights.
+Exit 0 means swingtrack is installed correctly. What tracking a video needs is reported per check (warn, not fail,
+when only an optional piece is missing) and summed up in `can_track` (with your own pose track: ONNX Runtime +
+OpenCV, the downloaded model and swingevents or your own events) and `can_track_video` (the same plus MediaPipe and the
+pose model, for `swingtrack track VIDEO` with nothing else).
 """
 
 from __future__ import annotations
@@ -52,7 +54,7 @@ def check_manifest_and_schemas():
 
 
 def check_model():
-    from .models import MODEL_ENV, model_status
+    from .models import MODEL_ENV, model_status, sha256_file
 
     s = model_status()
     if s["override"]:
@@ -61,32 +63,77 @@ def check_model():
         return _check("model", "fail", f"{MODEL_ENV} points to a missing file: {s['override']}",
                       f"Fix or unset {MODEL_ENV}.", **s)  # fmt: skip
     if not s["released"]:
-        return _check("model", "warn", f"{s['name']}: model not yet released (tracking is unavailable)",
-                      "Nothing to do yet; watch the project's releases.", **s)  # fmt: skip
+        return _check("model", "warn", f"{s['name']}: model not released", "Check the project's releases.", **s)
     if s["cached"]:
-        return _check("model", "ok", f"{s['name']} {s['version']} cached at {s['path']}", None, **s)
-    return _check("model", "warn", f"{s['name']} {s['version']} not downloaded", "swingtrack model download", **s)
+        if sha256_file(s["path"]) != s["sha256"]:
+            return _check("model", "fail", f"{s['name']} at {s['path']} does not match its pinned SHA-256",
+                          "swingtrack model download --force", **s)  # fmt: skip
+        return _check("model", "ok", f"{s['name']} {s['version']} downloaded and verified", None, **s)
+    return _check("model", "warn", f"{s['name']} {s['version']} not downloaded yet",
+                  "swingtrack model download   (once; the only command that uses the network)", **s)  # fmt: skip
 
 
-def check_onnxruntime():
+def check_runtime():
+    missing = []
+    vers = {}
+    for mod in ("onnxruntime", "cv2"):
+        try:
+            m = __import__(mod)
+            vers[mod] = getattr(m, "__version__", "?")
+        except Exception:  # noqa: BLE001
+            missing.append(mod)
+    if missing:
+        return _check("runtime", "warn", f"not installed: {', '.join(missing)} (needed to track a video)",
+                      'pip install "swingtrack[onnx]"', **vers)  # fmt: skip
+    return _check("runtime", "ok", f"ONNX Runtime {vers['onnxruntime']}, OpenCV {vers['cv2']}", None, **vers)
+
+
+def check_events():
     try:
-        import onnxruntime as ort
+        import swingevents
 
-        return _check("onnxruntime", "ok", f"ONNX Runtime {ort.__version__}", None, version=ort.__version__)
+        return _check("swingevents", "ok", f"swingevents {swingevents.__version__} (P1-P10 rule detector)", None)
     except Exception:  # noqa: BLE001
-        return _check("onnxruntime", "warn", "ONNX Runtime not installed (needed once a model is released)",
-                      'pip install "swingtrack[onnx]"')  # fmt: skip
+        return _check("swingevents", "warn", "swingevents not installed (P1-P10 for tracking)",
+                      "Install swingevents (README), or pass --events EVENTS.json", )  # fmt: skip
+
+
+def check_pose():
+    from .pose import POSE_MODEL_SHA256, pose_model_status
+
+    s = pose_model_status()
+    try:
+        import mediapipe
+
+        mp = getattr(mediapipe, "__version__", "?")
+    except Exception:  # noqa: BLE001
+        return _check("pose", "warn", "MediaPipe not installed (optional: needed only without --pose)",
+                      'pip install "swingtrack[pose]"', **s)  # fmt: skip
+    if not s["cached"]:
+        return _check("pose", "warn", f"MediaPipe {mp}; pose model not downloaded", "swingtrack model download", **s)
+    from .models import sha256_file
+
+    if not s["override"] and sha256_file(s["path"]) != POSE_MODEL_SHA256:
+        return _check(
+            "pose", "fail", "pose model does not match its pinned SHA-256", "swingtrack model download --force", **s
+        )
+    return _check("pose", "ok", f"MediaPipe {mp}; pose model present", None, **s)
 
 
 def run():
-    checks = [check_python(), check_numpy(), check_manifest_and_schemas(), check_model(), check_onnxruntime()]
+    checks = [check_python(), check_numpy(), check_manifest_and_schemas(), check_model(), check_runtime(),
+              check_events(), check_pose()]  # fmt: skip
+    st = {c["id"]: c["status"] for c in checks}
     ok = all(c["status"] != "fail" for c in checks)
+    can_track = ok and st["model"] == "ok" and st["runtime"] == "ok"
     return {
         "schema": SCHEMA,
         "ok": ok,
         "exit_code": OK if ok else SETUP,
         "version": __version__,
         "platform": f"{platform.system()} {platform.machine()}",
+        "can_track": can_track,
+        "can_track_video": can_track and st["swingevents"] == "ok" and st["pose"] == "ok",
         "checks": checks,
     }
 
@@ -98,5 +145,12 @@ def format_text(doc) -> str:
         lines.append(f"  [{mark[c['status']]}] {c['id']}: {c['summary']}")
         if c["fix"] and c["status"] != "ok":
             lines.append(f"         fix: {c['fix']}")
-    lines.append("ready" if doc["ok"] else "not ready: fix the FAIL lines above")
+    if not doc["ok"]:
+        lines.append("not ready: fix the FAIL lines above")
+    elif doc["can_track_video"]:
+        lines.append("ready: swingtrack track VIDEO --out track.json")
+    elif doc["can_track"]:
+        lines.append("ready with your own pose track: swingtrack track VIDEO --pose POSE.json --out track.json")
+    else:
+        lines.append("installed; to track a video fix the warn lines above")
     return "\n".join(lines)

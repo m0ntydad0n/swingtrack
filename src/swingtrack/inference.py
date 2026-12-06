@@ -1,107 +1,187 @@
-"""The clubhead/grip model interface (ONNX Runtime). No weights are released yet, so `ClubTracker()` raises
-ModelNotReleased unless SWINGTRACK_MODEL points at an ONNX file of your own.
+"""The clubhead/grip model (ONNX Runtime): hands-centred crops in, top-K peaks per keypoint out.
 
-Model contract (what a released model will follow; see docs/model-contract.md):
-    input   float32 [1, 3, H, W] RGB in 0..1, a square crop around the golfer (manifest `input.size`)
-    output  float32 [1, K, H/stride, W/stride] heatmaps, one per point in manifest `outputs.heatmaps`
-            (clubhead, grip), sigmoid scores
+Model contract `rgbm-crop.v1` (docs/model-contract.md; pinned per model file in the bundled manifest):
 
-The decoding below (peak with sub-pixel refinement, crop -> frame coordinates, score -> state) is pure NumPy and
-tested, so a model can drop in without touching the track format.
+    input  'crop'        float32 [N, 5, 512, 512]: R, G, B (0..255) and two motion channels (0..255):
+                         |grey(t) - grey(t-1)| and |grey(t+1) - grey(t)|, all warped into a square crop of side
+                         2 x CROP_HALF torso lengths centred on the smoothed pose hands (`crop_frame`)
+    output 'heatmap'     float32 [N, 2, 112, 112] logits (clubhead, grip), stride 4 at the network's 448 input
+           'offset'      float32 [N, 4, 112, 112] sub-cell offsets (x, y per keypoint)
+           'visibility'  float32 [N, 2] logits
+    The graph normalises the input and resizes 512 -> 448 itself.
+
+Decoding (`decode`, pure NumPy): sigmoid, 5 x 5 max-pool peak suppression, the top-K peaks per keypoint, offsets, then
+crop -> frame pixels. OpenCV (`pip install "swingtrack[onnx]"`) reads the video and warps the crops.
 """
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 from .models import DEFAULT_MODEL, ensure_model, model_entry, sha256_file
-from .track import empty_frame, new_track
 
-OBSERVED_MIN = 0.5  # peak score at or above this: observed
-INFERRED_MIN = 0.2  # between this and OBSERVED_MIN: inferred (weak evidence); below: unavailable
-
-
-def heatmap_peak(hm):
-    """(x, y, score) of the strongest peak in one heatmap, with a parabolic sub-pixel offset on each axis."""
-    hm = np.asarray(hm, float)
-    iy, ix = np.unravel_index(int(np.argmax(hm)), hm.shape)
-    score = float(hm[iy, ix])
-
-    def refine(a, b, c):
-        den = a - 2 * b + c
-        return 0.0 if abs(den) < 1e-12 else float(np.clip(0.5 * (a - c) / den, -0.5, 0.5))
-
-    dx = refine(hm[iy, ix - 1], hm[iy, ix], hm[iy, ix + 1]) if 0 < ix < hm.shape[1] - 1 else 0.0
-    dy = refine(hm[iy - 1, ix], hm[iy, ix], hm[iy + 1, ix]) if 0 < iy < hm.shape[0] - 1 else 0.0
-    return ix + dx, iy + dy, score
+CROP = 512  # crop side in pixels (model input)
+CROP_HALF = 3.4  # torso lengths from the hands to each crop edge
+NET_INPUT = 448  # the network's own input size (the graph resizes to it)
+STRIDE = 4  # heatmap stride at NET_INPUT
+TOPK = 3  # peaks kept per keypoint and frame
+KEYPOINTS = ("clubhead", "grip")
+BATCH = 16
 
 
-def spread_px(hm, x, y, stride, frac=0.5):
-    """1-sigma ellipse ({rx, ry, angle_deg}) in frame pixels from the heatmap mass above frac x peak."""
-    hm = np.asarray(hm, float)
-    peak = hm.max()
-    if peak <= 0:
-        return None
-    ys, xs = np.nonzero(hm >= frac * peak)
-    w = hm[ys, xs]
-    cov = np.cov(np.stack([xs, ys]), aweights=w) if len(w) > 2 else np.eye(2) * 0.25
-    vals, vecs = np.linalg.eigh(np.atleast_2d(cov) + np.eye(2) * 0.25)
-    angle = float(np.degrees(np.arctan2(vecs[1, 1], vecs[0, 1])))
-    return {"rx": float(np.sqrt(vals[1]) * stride), "ry": float(np.sqrt(vals[0]) * stride), "angle_deg": angle}
+def medfilt5(x):
+    """Median filter of width 5 with zero padding at both ends (same as scipy.signal.medfilt(x, 5))."""
+    x = np.asarray(x, float)
+    xp = np.pad(x, 2)
+    return np.median(np.lib.stride_tricks.sliding_window_view(xp, 5), axis=-1)
 
 
-def state_for(score):
-    if score >= OBSERVED_MIN:
-        return "observed"
-    if score >= INFERRED_MIN:
-        return "inferred"
-    return "unavailable"
-
-
-def decode_frame(t, heatmaps, names, crop, stride):
-    """One track.v1 frame from a model's heatmaps for frame t. crop = (x0, y0, scale) maps crop px -> frame px."""
-    x0, y0, scale = crop
-    f = empty_frame(t)
-    for hm, name in zip(heatmaps, names):
-        if name not in ("clubhead", "grip"):
+def smooth_hands(hands):
+    """Gaps interpolated, then a width-5 median filter per axis."""
+    h = np.asarray(hands, float).copy()
+    T = len(h)
+    idx = np.arange(T)
+    for d in range(2):
+        good = ~np.isnan(h[:, d])
+        if good.sum() < 2:
             continue
-        x, y, score = heatmap_peak(hm)
-        st = state_for(score)
-        if st == "unavailable":
-            f[name] = {"state": st, "x": None, "y": None, "score": round(score, 3), "uncertainty": None}
-            continue
-        fx, fy = x0 + (x + 0.5) * stride / scale, y0 + (y + 0.5) * stride / scale
-        unc = spread_px(hm, x, y, stride / scale)
-        f[name] = {"state": st, "x": round(fx, 2), "y": round(fy, 2), "score": round(score, 3), "uncertainty": unc}
-    if f["clubhead"]["x"] is not None and f["grip"]["x"] is not None:
-        dx, dy = f["clubhead"]["x"] - f["grip"]["x"], f["clubhead"]["y"] - f["grip"]["y"]
-        worst = "inferred" if "inferred" in (f["clubhead"]["state"], f["grip"]["state"]) else "observed"
-        f["shaft"] = {"state": worst, "angle_deg": round(float(np.degrees(np.arctan2(-dy, dx))), 2),
-                      "length_px": round(float(np.hypot(dx, dy)), 2),
-                      "score": min(f["clubhead"]["score"], f["grip"]["score"]), "uncertainty_deg": None}  # fmt: skip
-    return f
+        h[:, d] = np.interp(idx, idx[good], h[good, d])
+        if T >= 5:
+            h[:, d] = medfilt5(h[:, d])
+    return h
 
 
-class ClubTracker:
-    """Per-frame clubhead and grip from a released ONNX model (none yet)."""
+def hands_track(lm, size):
+    """(T, 2) pixel hands point the crops follow: mean of the wrists and index fingers (15, 16, 19, 20), smoothed."""
+    W, H = size
+    P = np.asarray(lm, float)[:, :, :2] * [W, H]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return smooth_hands(np.nanmean(P[:, [15, 16, 19, 20]], axis=1))
+
+
+def crop_frame(prev, cur, nxt, centre, T0, half=CROP_HALF, size=CROP):
+    """One model input (5, size, size) float32 and its box (x0, y0, scale): crop px = (frame px - (x0, y0)) * scale.
+    prev / nxt may be None (no neighbour: zero motion). Frames are BGR uint8 (OpenCV)."""
+    import cv2
+
+    hb = half * T0
+    x0, y0 = centre[0] - hb, centre[1] - hb
+    s = size / (2 * hb)
+    M = np.array([[s, 0, -x0 * s], [0, s, -y0 * s]], np.float32)
+
+    def warp(img):
+        return cv2.warpAffine(img, M, (size, size), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+
+    rgb = warp(cur)
+    gc = cv2.cvtColor(cur, cv2.COLOR_BGR2GRAY)
+    m1 = cv2.absdiff(gc, cv2.cvtColor(prev, cv2.COLOR_BGR2GRAY)) if prev is not None else np.zeros_like(gc)
+    m2 = cv2.absdiff(cv2.cvtColor(nxt, cv2.COLOR_BGR2GRAY), gc) if nxt is not None else np.zeros_like(gc)
+    x = np.empty((5, size, size), np.float32)
+    x[0], x[1], x[2] = rgb[..., 2], rgb[..., 1], rgb[..., 0]  # BGR -> RGB
+    x[3], x[4] = warp(m1), warp(m2)
+    return x, (x0, y0, s)
+
+
+def _sigmoid(x):
+    return 1.0 / (1.0 + np.exp(-np.asarray(x, np.float32)))
+
+
+def _maxpool5(p):
+    """5 x 5 max-pool, stride 1, padding 2 (padding never wins), over the last two axes."""
+    pp = np.pad(p, [(0, 0)] * (p.ndim - 2) + [(2, 2), (2, 2)], constant_values=-np.inf)
+    win = np.lib.stride_tricks.sliding_window_view(pp, (5, 5), axis=(-2, -1))
+    return win.max(axis=(-2, -1))
+
+
+def decode(heatmap, offset, topk=TOPK, stride=STRIDE, scale=CROP / NET_INPUT):
+    """heatmap (N, K, h, w) logits, offset (N, 2K, h, w) -> peaks in crop pixels (N, K, topk, 2) and scores
+    (N, K, topk): sigmoid, keep local maxima of a 5 x 5 window, the topk highest, plus their sub-cell offsets."""
+    N, K, h, w = heatmap.shape
+    prob = _sigmoid(heatmap)
+    peaks = prob * (prob == _maxpool5(prob))
+    flat = peaks.reshape(N, K, h * w)
+    idx = np.argsort(-flat, axis=-1, kind="stable")[..., :topk]
+    sc = np.take_along_axis(flat, idx, -1)
+    ys = (idx // w).astype(np.float32)
+    xs = (idx % w).astype(np.float32)
+    o = np.asarray(offset, np.float32).reshape(N, K, 2, h * w)
+    ox = np.take_along_axis(o[:, :, 0], idx, -1)
+    oy = np.take_along_axis(o[:, :, 1], idx, -1)
+    pts = np.stack([(xs + 0.5 + ox) * stride, (ys + 0.5 + oy) * stride], -1) * scale
+    return pts, sc
+
+
+class ClubModel:
+    """The clubhead/grip ONNX model. model_path: an .onnx file (default: SWINGTRACK_MODEL, else the verified download
+    in the cache; nothing is downloaded here)."""
 
     def __init__(self, model_path=None, name=DEFAULT_MODEL, providers=None, session_factory=None):
         self.entry = model_entry(name)
-        self.model_path = str(model_path or ensure_model(name))
+        self.model_path = str(model_path or ensure_model(name, download=False))
+        self.sha256 = sha256_file(self.model_path)
         self.session = (session_factory or _ort_session)(self.model_path, providers)
-        self.names = list(self.entry["outputs"]["heatmaps"])
-        self.stride = int(self.entry["outputs"]["stride"])
+        self.input_name = self.session.get_inputs()[0].name
 
-    def track_crops(self, crops, crop_boxes, video):
-        """crops: iterable of float32 [3, H, W] RGB 0..1 arrays; crop_boxes: (x0, y0, scale) per crop."""
-        inp = self.session.get_inputs()[0].name
-        frames = []
-        for t, (img, box) in enumerate(zip(crops, crop_boxes)):
-            hms = np.asarray(self.session.run(None, {inp: np.asarray(img, np.float32)[None]})[0])[0]
-            frames.append(decode_frame(t, hms, self.names, box, self.stride))
-        # the hash of the file actually used (an override may differ from the manifest's pinned file)
-        model = {"name": self.entry["name"], "version": self.entry["version"], "sha256": sha256_file(self.model_path)}
-        return new_track(video, model=model, frames=frames)
+    def info(self):
+        return {"name": self.entry["name"], "version": self.entry["version"], "sha256": self.sha256}
+
+    def run(self, crops):
+        """crops (N, 5, 512, 512) float32 -> (heatmap, offset, visibility logits)."""
+        hm, off, vis = self.session.run(None, {self.input_name: np.ascontiguousarray(crops, np.float32)})[:3]
+        return np.asarray(hm), np.asarray(off), np.asarray(vis)
+
+    def candidates(self, frames, hands, T0, batch=BATCH):
+        """Top-K candidates for consecutive BGR frames (an iterable; frame i's motion uses frames i-1 and i+1 of the
+        same iterable, zero at both ends). hands (N, 2) crop centres. Returns cand (N, 2, K, 2) frame px,
+        cs (N, 2, K), vis (N, 2)."""
+        N = len(hands)
+        cand = np.full((N, 2, TOPK, 2), np.nan)
+        cs = np.full((N, 2, TOPK), np.nan)
+        vis = np.full((N, 2), np.nan)
+        buf, boxes, idx = [], [], []
+
+        def flush():
+            if not buf:
+                return
+            hm, off, vl = self.run(np.stack(buf))
+            pts, sc = decode(hm, off)
+            box = np.array(boxes)
+            src = pts / box[:, 2][:, None, None, None] + box[:, None, None, :2]
+            cand[idx] = src
+            cs[idx] = sc
+            vis[idx] = _sigmoid(vl)
+            buf.clear()
+            boxes.clear()
+            idx.clear()
+
+        prev = cur = None
+        it = iter(frames)
+        i = -1
+        for nxt in _chain(it, N):
+            if cur is not None and i < N and not np.isnan(hands[i, 0]):
+                x, box = crop_frame(prev, cur, nxt, hands[i], T0)
+                buf.append(x)
+                boxes.append(box)
+                idx.append(i)
+                if len(buf) >= batch:
+                    flush()
+            prev, cur, i = cur, nxt, i + 1
+        flush()
+        return cand, cs, vis
+
+
+def _chain(it, n):
+    """Yield the first n frames of `it`, then one None (so the last frame is processed with no next frame)."""
+    k = 0
+    for f in it:
+        if k >= n:
+            break
+        yield f
+        k += 1
+    yield None
 
 
 def _ort_session(path, providers=None):
@@ -110,9 +190,3 @@ def _ort_session(path, providers=None):
     except ImportError as exc:
         raise ImportError('the clubhead model needs ONNX Runtime: pip install "swingtrack[onnx]"') from exc
     return ort.InferenceSession(path, providers=providers or ["CPUExecutionProvider"])
-
-
-def track_video(path, model_path=None):
-    """Clubhead track for a video. Not available until a model is released: raises ModelNotReleased."""
-    ClubTracker(model_path=model_path)  # raises ModelNotReleased while the manifest has no released weights
-    raise NotImplementedError("video decoding and golfer cropping arrive with the first released model")

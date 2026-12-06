@@ -3,17 +3,19 @@
   "models": [
     {
       "name": "clubhead-dtl",
-      "version": "0.0.0",
-      "released": false,
-      "file": "swingtrack-clubhead-dtl.onnx",
-      "url": null,
-      "sha256": null,
-      "size_bytes": null,
-      "license": null,
-      "model_card": null,
-      "input": {"kind": "rgb-crop.v1", "size": [384, 384], "layout": "NCHW", "dtype": "float32", "range": [0, 1]},
-      "outputs": {"heatmaps": ["clubhead", "grip"], "stride": 4},
-      "note": "Placeholder: no weights are released yet. A release fills in url (a GitHub Release asset), sha256, size_bytes, license and model_card, and sets released to true."
+      "version": "0.1.0",
+      "released": true,
+      "file": "swingtrack-clubhead-dtl-v0.1.0.onnx",
+      "url": "https://github.com/m0ntydad0n/swingtrack/releases/download/model-v0.1.0/swingtrack-clubhead-dtl-v0.1.0.onnx",
+      "sha256": "a23790b63125380cb8f3cc0f5522f1508d046ef614d11eee1d30df8b24cd1ca1",
+      "size_bytes": 88674384,
+      "license": "Apache-2.0 (weights); trained in part on CC BY 4.0 datasets: attribution in NOTICE and docs/MODEL_CARD.md",
+      "model_card": "https://github.com/m0ntydad0n/swingtrack/blob/main/docs/MODEL_CARD.md",
+      "input": {"kind": "rgbm-crop.v1", "name": "crop", "shape": [null, 5, 512, 512], "dtype": "float32", "range": [0, 255],
+                "channels": ["R", "G", "B", "|grey(t)-grey(t-1)|", "|grey(t+1)-grey(t)|"], "crop_half_torso": 3.4},
+      "outputs": {"names": ["heatmap", "offset", "visibility"], "keypoints": ["clubhead", "grip"], "heatmap_shape": [null, 2, 112, 112],
+                  "stride": 4, "net_input": 448, "topk": 3, "activation": "logits (sigmoid applied when decoding)"},
+      "note": "ResNet-34 (torchvision, BSD-3, ImageNet initialisation) with an FPN keypoint head, 21,712,072 parameters. Trained on one consenting adult right-handed golfer's own down-the-line swings and four CC BY 4.0 Roboflow Universe datasets; see the model card."
     }
   ]
 }
