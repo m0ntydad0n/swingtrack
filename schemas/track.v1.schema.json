@@ -1,0 +1,533 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/m0ntydad0n/swingtrack/blob/main/schemas/track.v1.schema.json",
+  "title": "swingtrack/track.v1",
+  "description": "Per-frame clubhead, grip, hands and shaft for one video, each with a state and an uncertainty. Coordinates are pixels in the full source frame (x right, y down).",
+  "type": "object",
+  "required": [
+    "schema",
+    "tool",
+    "model",
+    "video",
+    "points",
+    "states",
+    "frames"
+  ],
+  "properties": {
+    "schema": {
+      "const": "swingtrack/track.v1"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "const": "swingtrack"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "model": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "name",
+        "version",
+        "sha256"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "video": {
+      "type": "object",
+      "required": [
+        "name",
+        "stored_fps",
+        "frames",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stored_fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "capture_fps": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "view": {
+      "enum": [
+        "down-the-line",
+        "face-on"
+      ]
+    },
+    "handedness": {
+      "enum": [
+        "right",
+        "left"
+      ]
+    },
+    "points": {
+      "const": [
+        "clubhead",
+        "grip",
+        "hands",
+        "shaft"
+      ]
+    },
+    "states": {
+      "const": [
+        "observed",
+        "inferred",
+        "end_on",
+        "occluded",
+        "unavailable"
+      ]
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "t",
+          "clubhead",
+          "grip",
+          "hands",
+          "shaft"
+        ],
+        "properties": {
+          "t": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clubhead": {
+            "type": "object",
+            "required": [
+              "state",
+              "x",
+              "y"
+            ],
+            "properties": {
+              "state": {
+                "enum": [
+                  "observed",
+                  "inferred",
+                  "end_on",
+                  "occluded",
+                  "unavailable"
+                ]
+              },
+              "x": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "y": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "score": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "uncertainty": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "where the point could be: an ellipse in pixels (1-sigma), null when no position is given",
+                "required": [
+                  "rx",
+                  "ry",
+                  "angle_deg"
+                ],
+                "properties": {
+                  "rx": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "ry": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "angle_deg": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "observed",
+                        "inferred"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "occluded",
+                        "unavailable"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "x": {
+                      "type": "null"
+                    },
+                    "y": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "grip": {
+            "type": "object",
+            "required": [
+              "state",
+              "x",
+              "y"
+            ],
+            "properties": {
+              "state": {
+                "enum": [
+                  "observed",
+                  "inferred",
+                  "end_on",
+                  "occluded",
+                  "unavailable"
+                ]
+              },
+              "x": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "y": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "score": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "uncertainty": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "where the point could be: an ellipse in pixels (1-sigma), null when no position is given",
+                "required": [
+                  "rx",
+                  "ry",
+                  "angle_deg"
+                ],
+                "properties": {
+                  "rx": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "ry": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "angle_deg": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "observed",
+                        "inferred"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "occluded",
+                        "unavailable"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "x": {
+                      "type": "null"
+                    },
+                    "y": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "hands": {
+            "type": "object",
+            "required": [
+              "state",
+              "x",
+              "y"
+            ],
+            "properties": {
+              "state": {
+                "enum": [
+                  "observed",
+                  "inferred",
+                  "end_on",
+                  "occluded",
+                  "unavailable"
+                ]
+              },
+              "x": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "y": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "score": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "uncertainty": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "where the point could be: an ellipse in pixels (1-sigma), null when no position is given",
+                "required": [
+                  "rx",
+                  "ry",
+                  "angle_deg"
+                ],
+                "properties": {
+                  "rx": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "ry": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "angle_deg": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "observed",
+                        "inferred"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "occluded",
+                        "unavailable"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "x": {
+                      "type": "null"
+                    },
+                    "y": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "shaft": {
+            "type": "object",
+            "required": [
+              "state",
+              "angle_deg"
+            ],
+            "properties": {
+              "state": {
+                "enum": [
+                  "observed",
+                  "inferred",
+                  "end_on",
+                  "occluded",
+                  "unavailable"
+                ]
+              },
+              "angle_deg": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "shaft direction in the image, degrees with y up, from the grip toward the clubhead"
+              },
+              "length_px": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "score": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "uncertainty_deg": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$comment": "States: observed = seen in this frame; inferred = filled in from neighbouring frames (no direct evidence); end_on = the shaft points at the camera so the clubhead is behind the hands (position given when it can be inferred); occluded = hidden by the body or something else; unavailable = not in frame, or the model has no answer."
+}

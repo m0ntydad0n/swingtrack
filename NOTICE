@@ -1,0 +1,13 @@
+swingtrack
+Copyright 2026 John Montgomery
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+No model weights, videos, images or pose data are included. The bundled manifest (swingtrack/data/models.json)
+lists no released model yet. Released weights will be published separately as GitHub Release assets with their
+own licence, model card and attribution for every training source.
+
+Third-party software used at run time (installed as dependencies, not bundled):
+- NumPy, BSD license.
+- ONNX Runtime (optional extra `onnx`), MIT License.
+- jsonschema (optional extra `validate`), MIT License.

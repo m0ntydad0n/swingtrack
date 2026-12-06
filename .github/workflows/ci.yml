@@ -1,0 +1,51 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "ruff>=0.5"
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build wheel and sdist
+        run: |
+          pip install build
+          python -m build
+      - name: Install the wheel and test it (no network needed by the tests)
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install "$(ls dist/*.whl)[test]"
+          /tmp/venv/bin/python -m pytest -q tests
+      - name: Smoke test from the installed wheel
+        run: |
+          /tmp/venv/bin/swingtrack doctor --json
+          /tmp/venv/bin/swingtrack model --json
+          # until weights are released, tracking must fail with exit 4 and say so
+          set +e; /tmp/venv/bin/swingtrack track x.mp4 --out t.json --json > /tmp/err.json; code=$?; set -e
+          test "$code" = 4
+          grep -q model_not_released /tmp/err.json

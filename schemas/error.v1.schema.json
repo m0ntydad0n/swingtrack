@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/m0ntydad0n/swingtrack/blob/main/schemas/error.v1.schema.json",
+  "title": "swingtrack/error.v1",
+  "description": "What a failed command prints with --json, and the body of an HTTP error.",
+  "type": "object",
+  "required": [
+    "schema",
+    "ok",
+    "version",
+    "error"
+  ],
+  "properties": {
+    "schema": {
+      "const": "swingtrack/error.v1"
+    },
+    "ok": {
+      "const": false
+    },
+    "version": {
+      "type": "string"
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "kind",
+        "message",
+        "hint",
+        "exit_code"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exit_code": {
+          "enum": [
+            1,
+            2,
+            4,
+            5
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,19 @@
+{
+  "schema": "swingtrack/manifest.v1",
+  "models": [
+    {
+      "name": "clubhead-dtl",
+      "version": "0.0.0",
+      "released": false,
+      "file": "swingtrack-clubhead-dtl.onnx",
+      "url": null,
+      "sha256": null,
+      "size_bytes": null,
+      "license": null,
+      "model_card": null,
+      "input": {"kind": "rgb-crop.v1", "size": [384, 384], "layout": "NCHW", "dtype": "float32", "range": [0, 1]},
+      "outputs": {"heatmaps": ["clubhead", "grip"], "stride": 4},
+      "note": "Placeholder: no weights are released yet. A release fills in url (a GitHub Release asset), sha256, size_bytes, license and model_card, and sets released to true."
+    }
+  ]
+}
