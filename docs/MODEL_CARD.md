@@ -1,11 +1,11 @@
-# Model card: clubhead-dtl 0.1.0 (clubhead and grip keypoints)
+# Model card: clubhead-dtl 0.2.0 (clubhead and grip keypoints)
 
 | | |
 |---|---|
-| name / version | `clubhead-dtl` 0.1.0 |
-| file | `swingtrack-clubhead-dtl-v0.1.0.onnx`, 88,674,384 bytes |
-| SHA-256 | `a23790b63125380cb8f3cc0f5522f1508d046ef614d11eee1d30df8b24cd1ca1` |
-| download | GitHub Release `model-v0.1.0` of this repository, via `swingtrack model download` (pinned in `src/swingtrack/data/models.json`) |
+| name / version | `clubhead-dtl` 0.2.0 |
+| file | `swingtrack-clubhead-dtl-v0.2.0.onnx`, 88,674,384 bytes |
+| SHA-256 | `2391a22d2343f4de8a6424a8c25cd7f231e212b9c16a4afa62970417076d6fde` |
+| download | GitHub Release `model-v0.2.0` of this repository, via `swingtrack model download` (pinned in `src/swingtrack/data/models.json`) |
 | licence | Apache-2.0; trained in part on CC BY 4.0 datasets (attribution below and in NOTICE) |
 | used by | `swingtrack track` and `swingtrack.ClubModel` |
 
@@ -24,14 +24,17 @@ are measurements.
   logits.
 - Network: torchvision's ResNet-34 (BSD-3-Clause code) initialised from torchvision's ImageNet-1k weights, with a
   5-channel first convolution (the two motion channels start from the mean of the RGB filters), a 4-level feature
-  pyramid decoder to stride 4 (128 channels), and heatmap, offset and visibility heads. 21,712,072 parameters. No
-  code or weights under the AGPL.
+  pyramid decoder to stride 4 (128 channels), and heatmap, offset and visibility heads. 21,712,072 parameters.
+  Clubhead heatmap logit bias (`hm.bias[0]`) is calibrated by `-ln(1.5)` (`-0.4055`) at export so `swingtrack`'s fixed
+  `MIN_SCORE = 0.40` corresponds to raw clubhead probability `0.50`, suppressing marginal off-golfer/false-positive
+  detections with zero extra ONNX ops. No code or weights under the AGPL.
 
 ## Training data
 
-1. **Four public datasets, CC BY 4.0** (Roboflow Universe), used to pretrain on clubhead and grip/hand points and
-   then mixed into every fine-tuning batch (25%). Images were un-stretched to their source aspect and cropped around
-   the hands the same way as the owner's footage; 11,132 training samples after holding out by source video.
+1. **Nine public datasets, all CC BY 4.0** (Roboflow Universe), used in Stage 1 external pretraining (24,047 training
+   samples after holding out by source video and deduplicating near-duplicates by perceptual hash) and mixed into
+   every Stage 2 fine-tuning batch (25%). Images were un-stretched to their source aspect and cropped around the hands
+   the same way as the owner's footage.
    - "golf-club-tracking" dataset by Roboflow Universe workspace "club-head-tracking",
      https://universe.roboflow.com/club-head-tracking/golf-club-tracking (version 2, 11,479 images), licensed CC BY 4.0
    - "Golf Club Keypoints" dataset by Roboflow Universe workspace "annotateathon",
@@ -40,88 +43,94 @@ are measurements.
      https://universe.roboflow.com/golfswing-e1qwd/golf_club_pose (version 4, 639 images), licensed CC BY 4.0
    - "golf-club-tracker" dataset by Roboflow Universe workspace "college-5sw1n",
      https://universe.roboflow.com/college-5sw1n/golf-club-tracker-o5wny (version 2, 588 images), licensed CC BY 4.0
-2. **One adult right-handed golfer who consented** to this use (the model's owner): 108 of his own swing clips filmed
-   with a phone, almost all down the line (4 face-on), at outdoor driving ranges (mats) and an indoor golf simulator,
-   120 fps slow motion and 30 fps real time, plus 56 synthetic 30 fps copies of 120 fps clips; 27,427 training
-   samples. Labels: automatic tracker labels at half weight, not used
-   for the clubhead before address or from impact to P9 where they were unreliable (29,549), labels checked by an AI model's visual review (466) and by the golfer (19),
-   address labels from models that had not seen the clip (3,747), indoor labels kept only where two models agreed
-   (1,796), and the synthetic 30 fps copies (8,296). Every clip was checked per person and clips of anyone
-   else were excluded, as were the swings used for the footage evaluation below.
-   The footage and labels are not distributed; only the weights are.
-- Not used: footage of any other golfer, GolfDB or other non-commercial data, AGPL detectors.
+   - "Golf Club BBOX" dataset by Roboflow Universe workspace "golf-ltkyy",
+     https://universe.roboflow.com/golf-ltkyy/golf-club-bbox (version 1, 8,607 images, DTL-tagged subset), licensed CC BY 4.0
+   - "Golf Swing" dataset by Roboflow Universe workspace "golf-swing-vnwlh",
+     https://universe.roboflow.com/golf-swing-vnwlh/golf-swing-msiuj (version 8, 6,077 images), licensed CC BY 4.0
+   - "golf-club-head" dataset by Roboflow Universe workspace "main-85btt",
+     https://universe.roboflow.com/main-85btt/golf-club-head-lfqq2 (version 2, 9,165 images, DTL view-filtered), licensed CC BY 4.0
+   - "Golf Club Head Segmentation" dataset by Roboflow Universe workspace "matthew-goodmanson",
+     https://universe.roboflow.com/matthew-goodmanson/golf-club-head-segmentation (version 3, 1,006 images, DTL view-filtered), licensed CC BY 4.0
+   - "clubhead-detection-v1" dataset by Roboflow Universe workspace "datagolf-jj1si",
+     https://universe.roboflow.com/datagolf-jj1si/clubhead-detection-v1-lt0yw (version 4, 637 images, DTL view-filtered), licensed CC BY 4.0
+2. **One adult right-handed golfer who consented** to this use (the model's owner): 92 training sources from his own
+   down-the-line swings filmed with a phone at outdoor driving ranges and an indoor golf simulator (120 fps slow motion,
+   30 fps real time, synthetic 30 fps blur copies, 113 manually verified gold frames, and explicit empty-background
+   negatives; 7,471 local training samples in Stage 2). All 29 held-out evaluation swings (two full sessions: outdoor
+   range and indoor simulator) and all 16 unseen-golfer evaluation swings were strictly excluded from training and
+   checkpoint selection. Footage and labels are not distributed; only the weights are.
+- **Not used:** footage of the unseen evaluation golfer, GolfDB, ClubheadDB, or any other CC BY-NC / non-commercial
+  dataset, AGPL detectors.
 
 ## Evaluation
 
-**Judge: an AI agent (Claude Opus) looking at blind, shuffled image tiles, not an independent human rater.** A tile
-shows the frame around a point with a ring; the verdict is correct (on the head or its blur streak), wrong, off the
-golfer, head hidden, or unsure. Points within 0.02 torso lengths (frames) or 4 web pixels (footage) of a point judged
-in an earlier round reuse that verdict; every other point was judged new. Unless a row says otherwise, everything
-below was run through the package path: `swingtrack.track_video()` on the video file (OpenCV decode, swingtrack's
-crops, ONNX Runtime on the CPU, its gates and tracker), with the training pose track and P1-P10 passed in so the event
-detector is not part of the measurement.
+All video numbers below were measured through the unmodified package path: `swingtrack.track_video()` on the real
+video files (OpenCV decode, swingtrack's crops, ONNX Runtime CPU, its gates and temporal tracker) with pose tracks and
+P1-P10 events held identical between `0.1.0` and `0.2.0`.
 
-**Held-out frames (weights trained without these swings: the same recipe with these source videos removed).**
-blind2: 93 frames from 17 range swings (120 fps and six real 30 fps clips), sampled across six phases. blind3: 42
-frames from 7 synthetic 30 fps copies of 120 fps swings (worst-case 1/30 s blur).
+### 1. Locked unseen golfer (16 full DTL videos, manual ground truth)
 
-| set | correct (coverage) | wrong | unsure | precision (excl. unsure) |
-|---|---|---|---|---|
-| blind2, range, 93 frames | 72 (77%) | 2 | 1 | 97% |
-| blind3, synthetic 30 fps, 42 frames | 22 (52%) | 0 | 1 | 100% |
-| both | 94 | 2 | 2 | 98% |
+Sixteen outdoor down-the-line swings from a second consenting right-handed golfer never seen during training or
+checkpoint selection, with 87 visible and 11 occluded manually labelled clubhead frames across P1-P10.
 
-| phase (blind2) | frames | correct |
+| metric (full video, `observed` frames) | 0.1.0 | 0.2.0 |
 |---|---|---|
-| address (before P1) | 17 | 17 |
-| takeaway P1-P3 | 17 | 16 |
-| top P3-P5 | 17 | 13 |
-| downswing P5-P7 | 12 | 6 (1 wrong) |
-| release P7-P9 | 13 | 5 (1 wrong, 1 unsure) |
-| finish after P9 | 17 | 15 |
+| visible recall (`observed` on visible frames) | 37.9% (33/87) | **44.8% (39/87)** |
+| median error (observed) | 15.6 px | 16.0 px |
+| p90 error (observed) | 277.2 px | **33.4 px** |
+| precision within 25 px | 72.7% | **79.5%** |
+| precision within 40 px | 84.9% | **92.3%** |
+| end-to-end PCK@25 px (of all 87 visible) | 27.6% | **35.6%** |
+| occluded rejection (11 occluded frames) | 81.8% (2 FP) | **100.0% (0 FP)** |
 
-For comparison, the training code with the same weights on the whole clips scored 74/93 (no wrong dot) and 22/42 (2
-wrong). The package tracks a window from 0.6 s before P1 to 1.2 s after P10 and measures the torso length there, which
-changes the crops slightly; that moved two downswing frames from correct or no dot to a wrong dot and removed two
-wrong blind3 dots. Removing the training code's swing template changed nothing on these frames.
+### 2. Held-out owner sessions (Dev29: 29 full swings, 5,708 swing-window frames)
 
-**Footage swings, held out by swing (no clip of these swings was trained on; other swings from the same sessions
-were).** The frames a swing viewer shows: P1-P10, four downswing frames, one frame 0.3 s before P1 and two after P10
-(17 per swing). Off the golfer = a dot on the background, the simulator screen or the floor away from the club; wrong
-= on the golfer, the shaft or the ball.
+Two full sessions strictly held out from training (`outdoor_120fps`: 2 swings / 389 frames; `indoor_120fps`: 26 swings /
+5,255 frames; `indoor_30fps`: 1 swing / 64 frames).
 
-| footage | swings | frames | weights | dots | correct | wrong | off the golfer | unsure | precision (excl. unsure) |
-|---|---|---|---|---|---|---|---|---|---|
-| indoor simulator | 49 | 833 | released (0.1.0) | 473 | 450 | 10 | 1 | 12 | 98% |
-| indoor simulator | 49 | 833 | fold-A check | 477 | 442 | 9 | 3 | 23 | 97% |
-| outdoor range | 9 | 153 | released (0.1.0) | 79 | 76 | 1 | 0 | 2 | 99% |
-| outdoor range | 9 | 153 | fold-A check | 83 | 79 | 1 | 1 | 2 | 98% |
+| stratum | frames | 0.1.0 coverage | 0.2.0 coverage | delta |
+|---|---|---|---|---|
+| all 29 swings | 5,708 | 53.2% (3,035) | **63.8% (3,643)** | **+10.7 pts** |
+| indoor 120 fps (26 swings) | 5,255 | 51.9% (2,726) | **62.8% (3,298)** | **+10.9 pts** |
+| outdoor 120 fps (2 swings) | 389 | 67.1% (261) | **76.3% (297)** | **+9.3 pts** |
+| indoor 30 fps (1 swing) | 64 | 75.0% (48) | **75.0% (48)** | 0.0 pts |
 
-The fold-A rows use the same weights as the held-out frames above, run from the video files. The released-weight rows
-run swingtrack's gates and tracker on the released model's candidates for these swings; on 24 other swings the full
-video path gave exactly the same dots. Most wrong indoor dots sit on the ball at impact (P7).
+**Blinded visual precision on Dev29:** 60 shuffled observed tiles (30 sampled from `0.2.0`, 30 from `0.1.0` across
+phases and footage types) were graded blind by an AI agent (not an independent human rater) before unblinding:
 
+| model | sampled observed tiles | correct | wrong (shaft/ball/hands) | off-golfer (wall/floor/screen) | precision |
+|---|---|---|---|---|---|
+| `0.1.0` | 30 | 30 | 0 | 0 | 100.0% |
+| `0.2.0` | 30 | 29 | 1 (mid-shaft, P1 30 fps) | **0** | **96.7%** |
+
+### 3. Single-crop diagnostics (PyTorch Epoch 9, pre-calibration)
+
+Measured on 512x512 hands-centred crops before tracker gating:
+
+| crop benchmark | 0.1.0 | 0.2.0 (Epoch 9) |
+|---|---|---|
+| unseen golfer (87 visible) — PCK@10 px / median / p90 | 66.7% / 5.68 px / — | **94.3% / 3.44 px / 6.98 px** |
+| Dev29 (749 pos, 45 empty-bg neg) — det PCK@10 px / empty-bg rejection | 51.0% / 2.2% | **60.8% / 100.0%** |
+| synthetic 30 fps blur (423 pos) — PCK@10 px / median | 60.3% / — | **78.5% / 2.97 px** |
 
 ## Footage verified and not verified
 
-- Verified (the sets above): phone video filmed down the line at an outdoor driving range and at an indoor golf
-  simulator, one adult right-handed golfer, 120 fps slow motion and 30 fps.
-- Not verified: golf courses (a few course swings were looked at, too few and too mixed to report), other golfers,
-  other cameras and angles, face-on video, left-handed golfers, juniors. Treat results there as unchecked.
+- Verified: phone video filmed down the line at an outdoor driving range and an indoor golf simulator (120 fps slow
+  motion and 30 fps), across the owner's held-out sessions and a second unseen right-handed golfer (16 outdoor DTL
+  swings).
+- Not verified: golf courses, other camera angles, face-on video, left-handed golfers, juniors. Treat results there as
+  unchecked.
 
 ## Known limits
 
-- **Indoors at impact the dot can land on the ball** (most wrong indoor dots are at P7).
-- **End-on shaft:** at P2, P6 and P8 the shaft points at the camera; those frames are `end_on` with a filled
-  position and a region, not a measurement.
+- **P6 end-on/fast downswing** has the lowest full-video coverage (3/29 Dev29 swings observed at P6); at P2, P6 and P8
+  the shaft points at the camera and those frames are typically marked `end_on` with a filled position and uncertainty
+  region rather than `observed`.
 - **30 fps downswing:** below 60 fps the clubhead from P5 to P9 is not reported (`unavailable`, reason
-  `capture_policy`): it moves about two torso lengths per frame there and nothing can be placed reliably.
-- **Release P7-P9 has the lowest coverage** (about a third of frames have a dot): the head is blurred and often
-  passes behind the body.
-- The gates reject correct heads now and then (in one example clip, a driver head at the top and late in the
-  downswing); those frames are `unavailable` with the reason `gate_rejected` rather than a wrong dot.
-- The direction rule assumes the P1-P10 frames are right; it switches itself off when the pose disagrees with them.
-- One golfer, one phone: expect lower coverage and more misses on other golfers, clubs, cameras and venues.
+  `capture_policy`); on 30 fps indoor clips a dot can occasionally sit on the shaft rather than the head.
+- **Indoors at impact:** the dot can occasionally sit on the ball near P7.
+- **Still trained on one primary golfer plus public single-frame datasets:** unseen-golfer tracking improved sharply in
+  0.2.0 (p90 error 277 px -> 33 px, 0/11 occluded FP), but multi-golfer video diversity remains limited.
 
 ## Intended use
 
@@ -132,23 +141,17 @@ video path gave exactly the same dots. Most wrong indoor dots sit on the ball at
 
 ## Speed
 
-On one Apple M3 Ultra desktop CPU that was busy with other jobs (load about 20): about 65 ms per frame for the network
-with ONNX Runtime's default threads, 110 ms with 4 threads, 420 ms on one thread. The gates and tracker take about
-0.03 s per swing. A slow-motion swing window of about 400 frames takes 30 to 50 s from the video file including
-decoding and crops; MediaPipe pose adds about 10 to 20 s for the example clips. No GPU and no phone timings.
+Identical architecture and runtime to `0.1.0` (88.7 MB ONNX, 21.7M parameters). On an Apple M3 Ultra CPU under load,
+about 65 ms per frame with ONNX Runtime default threads; a slow-motion swing window of ~400 frames takes ~30 to 50 s
+including decode and crops. Gates and tracker take ~0.03 s per swing.
 
 ## Integrity
 
-- The ONNX export matches the training framework (PyTorch, CPU, float32) within 1e-5 on the heatmap and visibility
-  logits and 2e-6 on the offsets, on random inputs and on real crops; the decoded peaks agree within 1e-4 pixels.
-  swingtrack's crops are byte-identical to the training crops.
-- From video, swingtrack's candidates match the training-side candidates within 2e-4 pixels on 24 owner swings
-  (range and indoor, 120 and 30 fps), and its tracker reproduces the training-side tracker exactly (every state,
-  point and radius on 74,085 frames of 254 swings) once the training side's swing template is removed and the new
-  direction rule is off. `tests/test_fixture.py` repeats that check on synthetic data; `tests/test_model.py` checks
-  the released file against the training-side outputs on synthetic crops.
-- The training side used a direction test against a swing template measured on the owner's swings. swingtrack ships
-  no template and drops that test; its only direction test is the generic rule above. On the judged frames that
-  costs nothing (identical blind2/blind3 scores; footage precision equal or higher). Across all of the owner's swings
-  it keeps about 3.5% more dots; of a blind sample of 82 of those extra dots, 70 were correct, 3 wrong, 3 off the
-  golfer and 6 unsure.
+- The exported `swingtrack-clubhead-dtl-v0.2.0.onnx` matches PyTorch (CPU, float32) on `swingtrack.testing.synthetic_crops()`
+  within `7.6e-6` on heatmap logits, `1.2e-6` on offsets, `3.6e-6` on visibility logits, `3.7e-7` on scores, and
+  `0.0 px` on decoded peaks; on random `[8, 5, 512, 512]` 0..255 crops within `9.1e-6` on heatmap logits and
+  `1.5e-5 px` on decoded peaks.
+- `tests/test_model.py` checks the released ONNX file against `tests/data/model_reference.json` on
+  `synthetic_crops()`, and `.github/workflows/release.yml` re-runs both `tests/test_model.py` and
+  `tests/test_fixture.py` (failing on any skip) against the uploaded GitHub Release asset before attaching its
+  `.sha256` and this model card.

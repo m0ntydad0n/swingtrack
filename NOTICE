@@ -17,6 +17,16 @@ https://creativecommons.org/licenses/by/4.0/):
   https://universe.roboflow.com/golfswing-e1qwd/golf_club_pose (version 4), licensed CC BY 4.0
 - "golf-club-tracker" dataset by Roboflow Universe workspace "college-5sw1n",
   https://universe.roboflow.com/college-5sw1n/golf-club-tracker-o5wny (version 2), licensed CC BY 4.0
+- "Golf Club BBOX" dataset by Roboflow Universe workspace "golf-ltkyy",
+  https://universe.roboflow.com/golf-ltkyy/golf-club-bbox (version 1), licensed CC BY 4.0
+- "Golf Swing" dataset by Roboflow Universe workspace "golf-swing-vnwlh",
+  https://universe.roboflow.com/golf-swing-vnwlh/golf-swing-msiuj (version 8), licensed CC BY 4.0
+- "golf-club-head" dataset by Roboflow Universe workspace "main-85btt",
+  https://universe.roboflow.com/main-85btt/golf-club-head-lfqq2 (version 2), licensed CC BY 4.0
+- "Golf Club Head Segmentation" dataset by Roboflow Universe workspace "matthew-goodmanson",
+  https://universe.roboflow.com/matthew-goodmanson/golf-club-head-segmentation (version 3), licensed CC BY 4.0
+- "clubhead-detection-v1" dataset by Roboflow Universe workspace "datagolf-jj1si",
+  https://universe.roboflow.com/datagolf-jj1si/clubhead-detection-v1-lt0yw (version 4), licensed CC BY 4.0
 
 The images were cropped and resized for training; no image from these datasets is distributed. The network's
 backbone is torchvision's ResNet-34 architecture (BSD-3-Clause), initialised from torchvision's ImageNet-1k weights

@@ -9,7 +9,7 @@ The clubhead/grip model is a GitHub Release asset: `swingtrack model download` f
 everything else runs offline. See docs/MODEL_CARD.md for what it was trained on and how well it does.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from .gate import apply_reach_gate, gate, gate_for_tracking, hands_midpoint, reach_gate  # noqa: E402
 from .inference import ClubModel, decode  # noqa: E402

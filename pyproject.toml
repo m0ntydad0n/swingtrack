@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "swingtrack"
-version = "0.1.0"
+version = "0.2.0"
 description = "Per-frame golf clubhead, grip, hands and shaft tracking for down-the-line swing video, with a state and an uncertainty for every point."
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,7 +28,7 @@ classifiers = [
 dependencies = [
     "numpy>=1.23",
     # P1-P10 for the gates and the solver (its rule detector); not on PyPI yet: see [tool.uv.sources] and README
-    "swingevents>=0.1,<0.2",
+    "swingevents>=0.1,<1.0",
 ]
 
 [project.urls]

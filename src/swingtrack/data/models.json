@@ -3,11 +3,11 @@
   "models": [
     {
       "name": "clubhead-dtl",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "released": true,
-      "file": "swingtrack-clubhead-dtl-v0.1.0.onnx",
-      "url": "https://github.com/m0ntydad0n/swingtrack/releases/download/model-v0.1.0/swingtrack-clubhead-dtl-v0.1.0.onnx",
-      "sha256": "a23790b63125380cb8f3cc0f5522f1508d046ef614d11eee1d30df8b24cd1ca1",
+      "file": "swingtrack-clubhead-dtl-v0.2.0.onnx",
+      "url": "https://github.com/m0ntydad0n/swingtrack/releases/download/model-v0.2.0/swingtrack-clubhead-dtl-v0.2.0.onnx",
+      "sha256": "2391a22d2343f4de8a6424a8c25cd7f231e212b9c16a4afa62970417076d6fde",
       "size_bytes": 88674384,
       "license": "Apache-2.0 (weights); trained in part on CC BY 4.0 datasets: attribution in NOTICE and docs/MODEL_CARD.md",
       "model_card": "https://github.com/m0ntydad0n/swingtrack/blob/main/docs/MODEL_CARD.md",
@@ -15,7 +15,7 @@
                 "channels": ["R", "G", "B", "|grey(t)-grey(t-1)|", "|grey(t+1)-grey(t)|"], "crop_half_torso": 3.4},
       "outputs": {"names": ["heatmap", "offset", "visibility"], "keypoints": ["clubhead", "grip"], "heatmap_shape": [null, 2, 112, 112],
                   "stride": 4, "net_input": 448, "topk": 3, "activation": "logits (sigmoid applied when decoding)"},
-      "note": "ResNet-34 (torchvision, BSD-3, ImageNet initialisation) with an FPN keypoint head, 21,712,072 parameters. Trained on one consenting adult right-handed golfer's own down-the-line swings and four CC BY 4.0 Roboflow Universe datasets; see the model card."
+      "note": "ResNet-34 (torchvision, BSD-3, ImageNet initialisation) with an FPN keypoint head, 21,712,072 parameters. Pretrained on nine CC BY 4.0 Roboflow Universe datasets, then fine-tuned with one consenting adult right-handed golfer's own down-the-line swings (including manual gold labels and synthetic 30 fps blur copies) mixed 25% with the CC BY 4.0 sets; clubhead heatmap logit bias calibrated (-ln 1.5) for swingtrack's 0.40 score floor. See docs/MODEL_CARD.md."
     }
   ]
 }

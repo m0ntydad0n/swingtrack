@@ -1,7 +1,7 @@
 """The released clubhead model, through ONNX Runtime. Skipped unless SWINGTRACK_MODEL points at the file (the release
 workflow runs these with the downloaded asset and fails on any skip).
 
-    SWINGTRACK_MODEL=/path/swingtrack-clubhead-dtl-v0.1.0.onnx pytest tests/test_model.py
+    SWINGTRACK_MODEL=/path/swingtrack-clubhead-dtl-v0.2.0.onnx pytest tests/test_model.py
 """
 
 import json

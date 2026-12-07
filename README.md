@@ -80,22 +80,20 @@ torso lengths per frame.
 
 ## How well it works
 
-Measured on held-out frames from one golfer's down-the-line swings, judged blind by an AI agent (not an independent
-human rater). Full protocol and tables in the [model card](docs/MODEL_CARD.md).
+Measured through `swingtrack.track_video()` (CPU ONNX Runtime, generic gates, temporal tracker) for `clubhead-dtl` 0.2.0 vs 0.1.0. Full protocol, dataset licences and phase breakdowns are in the [model card](docs/MODEL_CARD.md).
 
-| what | frames | correct dots | wrong or off the golfer | precision |
-|---|---|---|---|---|
-| range frames, weights trained without these swings | 93 | 72 (77%) | 2 | 97% |
-| synthetic 30 fps frames, same weights | 42 | 22 (52%) | 0 | 100% |
-| indoor simulator swings (49), released weights | 833 | 450 | 11 | 98% |
-| outdoor range swings (9), released weights | 153 | 76 | 1 | 99% |
+| benchmark (full video, package path) | 0.1.0 | 0.2.0 |
+|---|---|---|
+| unseen golfer (16 DTL swings, 87 visible + 11 occluded manual frames) — visible recall | 37.9% (33/87) | **44.8% (39/87)** |
+| unseen golfer — precision @ 25 px / @ 40 px | 72.7% / 84.9% | **79.5% / 92.3%** |
+| unseen golfer — p90 error / occluded rejection | 277.2 px / 81.8% | **33.4 px / 100.0%** |
+| held-out owner swings (29 swings, 5,708 frames) — overall coverage | 53.2% | **63.8%** |
+| held-out owner swings — indoor 120 fps / outdoor 120 fps / indoor 30 fps | 51.9% / 67.1% / 75.0% | **62.8% / 76.3% / 75.0%** |
+| held-out owner blind visual check (30 shuffled observed tiles each, AI judge) | 100.0% (30/30) | **96.7% (29/30, 0 off-golfer)** |
 
-Coverage is the share of sampled frames with a correct dot; frames where the head is hidden or not placed count
-against it. Most frames without a dot are in the downswing and through impact.
+Coverage is the share of swing-window frames with an `observed` clubhead dot; frames where the head is hidden or not placed count against it. Most frames without a dot are in the downswing and through impact.
 
-Verified footage: outdoor driving range and indoor golf simulator, filmed down the line with a phone. Not verified:
-golf courses, other golfers, face-on video, left-handed golfers. Known weak spots: indoors the dot can land on the
-ball at impact; through P7-P9 most frames have no dot; at P2, P6 and P8 the shaft points at the camera.
+Verified footage: outdoor driving range and indoor golf simulator, filmed down the line with a phone, across the owner's held-out sessions and a second unseen right-handed golfer (16 outdoor DTL swings). Not verified: golf courses, face-on video, left-handed golfers, juniors. Known weak spots: P6 end-on/blur frames have the lowest coverage; indoors a dot can occasionally land on the ball at impact or mid-shaft on 30 fps clips; at P2, P6 and P8 the shaft points at the camera.
 
 ## Command line
 

@@ -47,8 +47,8 @@ def test_schemas_are_valid_and_the_manifest_pins_a_release():
     m = models.load_manifest()
     validate(m, "manifest.v1")
     e = models.model_entry()
-    assert e["released"] is True and e["version"] == "0.1.0"
-    assert e["url"] == f"https://github.com/m0ntydad0n/swingtrack/releases/download/model-v0.1.0/{e['file']}"
+    assert e["released"] is True and e["version"] == "0.2.0"
+    assert e["url"] == f"https://github.com/m0ntydad0n/swingtrack/releases/download/model-v0.2.0/{e['file']}"
     assert re.fullmatch(r"[0-9a-f]{64}", e["sha256"]) and e["size_bytes"] > 10_000_000
     assert e["input"]["kind"] == "rgbm-crop.v1" and e["outputs"]["keypoints"] == ["clubhead", "grip"]
     assert models.contract_for(e["sha256"]) is e or models.contract_for(e["sha256"])["name"] == e["name"]
